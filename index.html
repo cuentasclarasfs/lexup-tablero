@@ -48,7 +48,7 @@ html,body{overflow-x:hidden;margin:0}
 #lx .sube{color:var(--ok)}
 #lx .baja{color:var(--error)}
 #lx .palancas{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 22px}
-#lx .palanca label{display:flex;justify-content:space-between;gap:8px;font-size:.85rem;font-weight:500;color:var(--txt)}
+#lx .palanca label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.85rem;font-weight:500;color:var(--txt)}
 #lx .palanca label b{color:var(--mg);font-family:'Poppins',sans-serif}
 #lx .palanca input[type=range]{width:100%;accent-color:var(--mg)}
 #lx .palanca small{color:var(--suave);font-size:.75rem}
@@ -612,23 +612,25 @@ html,body{overflow-x:hidden;margin:0}
 
   // ====================== arranque ======================
 
-  // ---------- Proyecciones: simulador de los próximos 12 meses ----------
-  // Modelo: cada cliente nuevo paga el ticket mensual durante el 1er programa (L meses); al terminar renueva con r1 y pasa a «viejos»,
-  // que vencen 1/L por mes y renuevan con r2. Ventas = clientes activos pagos × ticket. Resultado = ventas − variables − fijos − marketing.
+  // ---------- Proyecciones: simulador por trimestre ----------
+  // Embudo: inversión ÷ costo por llamada = agendadas; menos no presentados y no shows = efectivas; × close rate = clientes nuevos.
+  // Cada cliente paga el ticket mensual durante su programa (L meses); al vencer renueva (1er programa con r1, viejos con r2) o se va.
+  // Facturación = clientes activos pagos × ticket. Resultado = facturación − variables − fijos − publicidad.
   var PR = null, PRB = null;
   var PALANCAS = [
-    {k: "A", t: "Llamadas agendadas por mes", f: "n", min: 0, max: 600, paso: 5, d: "Metrics: promedio de las últimas 12 semanas"},
-    {k: "show", t: "Show rate", f: "p", min: 0, max: 1, paso: 0.01, d: "llamadas efectivas ÷ agendadas"},
-    {k: "close", t: "Close rate", f: "p", min: 0, max: 1, paso: 0.01, d: "clientes cerrados ÷ llamadas efectivas"},
+    {k: "inv", t: "Inversión en publicidad por mes", f: "u", min: 0, max: 30000, paso: 100, d: "Metrics: promedio de las últimas 12 semanas"},
+    {k: "cpa", t: "Costo por llamada agendada", f: "u", min: 1, max: 300, paso: 1, d: "inversión ÷ llamadas agendadas"},
+    {k: "nos", t: "No presentados (nosotros cancelamos)", f: "p", min: 0, max: 0.6, paso: 0.01, d: "% de las llamadas agendadas"},
+    {k: "nsh", t: "No show y cancelan ellos", f: "p", min: 0, max: 0.6, paso: 0.01, d: "% de las llamadas agendadas"},
+    {k: "close", t: "Close rate", f: "p", min: 0, max: 0.8, paso: 0.01, d: "clientes cerrados ÷ llamadas efectivas"},
     {k: "r1", t: "Renovación 1er programa", f: "p", min: 0, max: 1, paso: 0.01, d: "EERR: últimos 6 meses"},
     {k: "r2", t: "Renovación clientes viejos", f: "p", min: 0, max: 1, paso: 0.01, d: "EERR: últimos 6 meses"},
-    {k: "T", t: "Ticket mensual por cliente", f: "u", min: 200, max: 4000, paso: 10, d: "ventas ÷ clientes activos pagos"}
+    {k: "T", t: "Ticket mensual por cliente", f: "u", min: 200, max: 4000, paso: 10, d: "facturación ÷ clientes activos pagos"}
   ];
   var SUPUESTOS = [
     {k: "L", t: "Duración de cada programa (meses)", f: "n", min: 1, max: 12, paso: 1, d: "a los cuántos meses vence y se decide si renueva"},
-    {k: "cpa", t: "Inversión por llamada agendada", f: "u", min: 0, max: 500, paso: 1, d: "Metrics: total invertido ÷ agendadas"},
-    {k: "gv", t: "Gastos variables (% de ventas)", f: "p", min: 0, max: 1, paso: 0.01, d: "EERR: últimos 6 meses"},
-    {k: "gf", t: "Gastos fijos por mes (sin pauta)", f: "u", min: 0, max: 100000, paso: 500, d: "EERR: promedio 6 meses, sin ADS propios"}
+    {k: "gv", t: "Gastos variables (% de la facturación)", f: "p", min: 0, max: 1, paso: 0.01, d: "EERR: últimos 6 meses"},
+    {k: "gf", t: "Gastos fijos por mes (sin publicidad)", f: "u", min: 0, max: 100000, paso: 500, d: "EERR: promedio 6 meses, sin ADS propios"}
   ];
   function prVal(x, v){ return x.f === "p" ? pct(v) : (x.f === "u" ? usd(v) : fmt(v)); }
   function prBase(){
@@ -639,74 +641,109 @@ html,body{overflow-x:hidden;margin:0}
     var idx = []; for (var i = Math.max(0, u - 5); i <= u; i++) idx.push(i);
     var se = function(n, k){ var f = ecoFila(n, k); return f ? idx.reduce(function(a, i){ return a + (isNaN(f.v[i]) ? 0 : f.v[i]); }, 0) : NaN; };
     var act = ecoFila("Clientes Activos", 0), c = ECO.cols[u];
-    return {A: Math.round(sm("llAg") / sem.length * 52 / 12), show: div(sm("efect"), sm("llAg")), close: div(sm("cli"), sm("efect")), cpa: div(sm("inv"), sm("llAg")),
+    return {inv: Math.round(sm("inv") / sem.length * 52 / 12), cpa: div(sm("inv"), sm("llAg")), nos: div(sm("nosCanc"), sm("llAg")), nsh: div(sm("noShow"), sm("llAg")), close: div(sm("cli"), sm("efect")),
       T: div(se("Total Ventas"), se("Clientes Activos", 0)), r1: div(se("Renovados", 1), se("# Clientes que se vencen 1er programa")), r2: div(se("Renovados", 2), se("# Clientes que se vencen viejos")),
       gv: div(se("TOTAL Gastos Variables"), se("Total Ventas")), gf: (se("TOTAL Gastos Fijos") - se("ADS Propios")) / idx.length, L: 3,
       act0: act ? act.v[u] : 0, mes0: {a: c.a, m: c.m}};
   }
+  function embudoMes(p){ var ag = p.cpa > 0 ? p.inv / p.cpa : 0, ef = ag * Math.max(0, 1 - p.nos - p.nsh); return {ag: ag, ef: ef, nuevos: ef * p.close}; }
+  // Simula desde el mes siguiente al último cerrado hasta diciembre del año a proyectar.
   function simular(p){
-    var n0 = PRB.A * PRB.show * PRB.close, L = Math.max(1, Math.round(p.L)), N = [], V = Math.max(0, PRB.act0 - L * n0), out = [];
-    for (var k = 0; k < L; k++) N.push(n0);
-    for (var m = 0; m < 12; m++) {
-      var nuevos = p.A * p.show * p.close, sale = N.shift();
+    var b = embudoMes(PRB), L = Math.max(1, Math.round(p.L)), N = [], V = Math.max(0, PRB.act0 - L * b.nuevos), out = [];
+    for (var k = 0; k < L; k++) N.push(b.nuevos);
+    var e = embudoMes(p), a = PRB.mes0.a, m = PRB.mes0.m;
+    while (true) {
+      m++; if (m > 11) { m = 0; a++; }
+      if (a > PR_ANIO()) break;
+      var sale = N.shift();
       V = V - V / L * (1 - p.r2) + sale * p.r1;
-      N.push(nuevos);
-      var act = N.reduce(function(a, x){ return a + x; }, 0) + V, ventas = act * p.T, mkt = p.A * p.cpa;
-      out.push({nuevos: nuevos, act: act, ventas: ventas, mkt: mkt, rn: ventas * (1 - p.gv) - p.gf - mkt});
+      N.push(e.nuevos);
+      var act = N.reduce(function(s, x){ return s + x; }, 0) + V, fact = act * p.T, gv = fact * p.gv;
+      out.push({a: a, m: m, ag: e.ag, ef: e.ef, nuevos: e.nuevos, act: act, fact: fact, gv: gv, gf: p.gf, pub: p.inv, gastos: gv + p.gf + p.inv, rn: fact - gv - p.gf - p.inv});
     }
-    var tot = function(k){ return out.reduce(function(a, x){ return a + x[k]; }, 0); };
-    return {meses: out, ventas: tot("ventas"), rn: tot("rn"), nuevos: tot("nuevos"), mkt: tot("mkt"), actFin: out[11].act};
+    return out;
+  }
+  function PR_ANIO(){ return PRB.mes0.a + 1; }
+  function trimestres(meses){
+    var q = [0, 1, 2, 3].map(function(i){ return {t: "Q" + (i + 1), ms: meses.filter(function(x){ return x.a === PR_ANIO() ? Math.floor(x.m / 3) === i : false; })}; });
+    q.push({t: "Año " + PR_ANIO(), ms: meses.filter(function(x){ return x.a === PR_ANIO(); })});
+    return q.map(function(g){
+      var s = function(k){ return g.ms.reduce(function(a, x){ return a + x[k]; }, 0); };
+      var r = {t: g.t, ag: s("ag"), ef: s("ef"), nuevos: s("nuevos"), act: g.ms.length ? g.ms[g.ms.length - 1].act : NaN, fact: s("fact"), gv: s("gv"), gf: s("gf"), pub: s("pub"), gastos: s("gastos"), rn: s("rn")};
+      r.mn = div(r.rn, r.fact); return r;
+    });
   }
   function pProyecciones(){
     if (!PRB) { PRB = prBase(); PR = {}; PALANCAS.concat(SUPUESTOS).forEach(function(x){ PR[x.k] = PRB[x.k]; }); }
-    var campo = function(x){ return '<div class="palanca"><label for="pr-' + x.k + '">' + esc(x.t) + ' <b id="pr-v-' + x.k + '">' + prVal(x, PR[x.k]) + '</b></label>' +
+    var aNum = function(x, v){ return x.f === "p" ? Math.round(v * 1000) / 10 : Math.round(v); };
+    var campo = function(x){ return '<div class="palanca"><label for="pr-' + x.k + '">' + esc(x.t) + ' <span style="white-space:nowrap;flex:none"><input type="number" id="pr-n-' + x.k + '" value="' + aNum(x, PR[x.k]) + '" step="' + (x.f === "p" ? 1 : x.paso) + '" style="width:96px;text-align:right">' + (x.f === "p" ? " %" : "") + '</span></label>' +
       '<input type="range" id="pr-' + x.k + '" min="' + x.min + '" max="' + x.max + '" step="' + x.paso + '" value="' + PR[x.k] + '">' +
-      '<small>Hoy: ' + prVal(x, PRB[x.k]) + ' · ' + esc(x.d) + '</small></div>'; };
-    var c0 = PRB.mes0, o = '<div class="card"><h2>¿Qué pasa si…?</h2><p class="ayuda">Mové las palancas y mirá los próximos 12 meses (desde ' + MESES[(c0.m + 1) % 12] + ' ' + (c0.m === 11 ? c0.a + 1 : c0.a) +
-      ') contra «si todo sigue igual». Cada palanca arranca en el valor real de hoy.</p><div class="palancas">' + PALANCAS.map(campo).join("") + '</div>' +
+      '<small>Hoy: <b>' + prVal(x, PRB[x.k]) + '</b> · ' + esc(x.d) + '</small></div>'; };
+    var o = '<div class="card"><h2>Palancas del negocio</h2><p class="ayuda">Arrancan en el valor real de hoy. Mové la barrita o escribí el número: abajo se ve qué pasa en ' + PR_ANIO() + ', trimestre por trimestre, contra «si todo sigue igual».</p>' +
+      '<div class="palancas">' + PALANCAS.map(campo).join("") + '</div>' +
       '<p style="margin:14px 0 0"><button type="button" id="pr-reset" style="background:none;border:0;color:var(--mg);text-decoration:underline;cursor:pointer;font:inherit">Volver todo a hoy</button></p></div>';
     o += '<div id="pr-res"></div>';
-    o += '<details class="card"><summary style="cursor:pointer;font-weight:600">Supuestos del cálculo</summary><p class="ayuda" style="margin-top:10px">Cada cliente nuevo paga el ticket todos los meses mientras dura su programa. Al vencer, renueva o se va; los que renuevan pasan a «clientes viejos». ' +
-      'Arranca con los ' + fmt(PRB.act0) + ' clientes activos pagos de hoy. La inversión en marketing crece con las llamadas agendadas.</p><div class="palancas">' + SUPUESTOS.map(campo).join("") + '</div></details>';
+    o += '<details class="card"><summary style="cursor:pointer;font-weight:600">Supuestos del cálculo</summary><p class="ayuda" style="margin-top:10px">Embudo: inversión ÷ costo por llamada = llamadas agendadas; menos no presentados y no shows = llamadas efectivas; × close rate = clientes nuevos. ' +
+      'Cada cliente paga el ticket todos los meses mientras dura su programa; al vencer renueva o se va. Arranca con los ' + fmt(PRB.act0) + ' clientes activos pagos de hoy.</p><div class="palancas">' + SUPUESTOS.map(campo).join("") + '</div></details>';
     $("p-proyecciones").innerHTML = o;
-    PALANCAS.concat(SUPUESTOS).forEach(function(x){ $("pr-" + x.k).oninput = function(){ PR[x.k] = +this.value; $("pr-v-" + x.k).textContent = prVal(x, PR[x.k]); prRes(); }; });
+    PALANCAS.concat(SUPUESTOS).forEach(function(x){
+      var r = $("pr-" + x.k), n = $("pr-n-" + x.k);
+      r.oninput = function(){ PR[x.k] = +this.value; n.value = aNum(x, PR[x.k]); prRes(); };
+      n.oninput = function(){ if (this.value === "" || isNaN(+this.value)) return; PR[x.k] = x.f === "p" ? +this.value / 100 : +this.value; r.value = PR[x.k]; prRes(); };
+    });
     $("pr-reset").onclick = function(){ PRB = null; pProyecciones(); };
     prRes();
   }
   var estPr = {mejora: 0.2, meta: null};
   function prRes(){
     var base = {}; PALANCAS.concat(SUPUESTOS).forEach(function(x){ base[x.k] = PRB[x.k]; });
-    var sb = simular(base), se = simular(PR), veces = function(a, b){ return b > 0 ? fmt(a / b, 1) + "x" : "–"; };
-    var etq = sb.meses.map(function(x, i){ return MES_C[(PRB.mes0.m + 1 + i) % 12]; });
-    var o = '<div class="kpis">' + kpi("Ventas 12 meses", usd(se.ventas), "si sigue igual: " + usd(sb.ventas) + " · " + veces(se.ventas, sb.ventas)) +
-      kpi("Resultado neto 12 meses", usd(se.rn), "si sigue igual: " + usd(sb.rn) + " · " + veces(se.rn, sb.rn), se.rn < 0 ? "baja" : "") +
-      kpi("Clientes nuevos", fmt(se.nuevos), "si sigue igual: " + fmt(sb.nuevos)) + kpi("Clientes activos al final", fmt(se.actFin), "hoy: " + fmt(PRB.act0) + " · si sigue igual: " + fmt(sb.actFin)) +
-      kpi("Inversión en marketing", usd(se.mkt), "si sigue igual: " + usd(sb.mkt)) + '</div>';
-    o += '<div class="grid2"><div class="card"><h2>Resultado neto por mes</h2>' + barras(etq, [{n: "Si sigue igual", c: "#b9b6d3", v: sb.meses.map(function(x){ return x.rn; })}, {n: "Con tus cambios", c: "#92278F", v: se.meses.map(function(x){ return x.rn; })}]) + '</div>';
-    o += '<div class="card"><h2>Clientes activos</h2>' + barras(etq, [{n: "Si sigue igual", c: "#b9b6d3", v: sb.meses.map(function(x){ return x.act; })}, {n: "Con tus cambios", c: "#2B3990", v: se.meses.map(function(x){ return x.act; })}], {fmt: function(v){ return fmt(v); }, full: function(v){ return fmt(v); }}) + '</div></div>';
-    // Cada palanca sola, mejorada el mismo porcentaje desde el valor de hoy.
-    var filas = PALANCAS.map(function(x){ var p = {}; Object.keys(base).forEach(function(k){ p[k] = base[k]; }); p[x.k] = Math.min(x.max, base[x.k] * (1 + estPr.mejora)); return {x: x, v: p[x.k], s: simular(p)}; });
+    var qb = trimestres(simular(base)), qe = trimestres(simular(PR)), A = PR_ANIO(), anioB = qb[4], anioE = qe[4];
+    var veces = function(a, b){ return b > 0 ? fmt(a / b, 1) + "x" : "–"; };
+    var eb = embudoMes(PRB), ee = embudoMes(PR);
+    var o = '<div class="card"><h2>Tu embudo por mes</h2><div class="kpis" style="margin-bottom:0">' +
+      kpi("Inversión", usd(PR.inv), "hoy: " + usd(PRB.inv)) + kpi("Llamadas agendadas", fmt(ee.ag), "hoy: " + fmt(eb.ag)) +
+      kpi("Llamadas efectivas", fmt(ee.ef), "hoy: " + fmt(eb.ef)) + kpi("Clientes nuevos", fmt(ee.nuevos, 1), "hoy: " + fmt(eb.nuevos, 1)) + '</div></div>';
+    o += '<div class="kpis">' + kpi("Facturación " + A, usd(anioE.fact), "si sigue igual: " + usd(anioB.fact) + " · " + veces(anioE.fact, anioB.fact)) +
+      kpi("Gastos " + A, usd(anioE.gastos), "si sigue igual: " + usd(anioB.gastos)) +
+      kpi("Resultado neto " + A, usd(anioE.rn), "si sigue igual: " + usd(anioB.rn) + " · " + veces(anioE.rn, anioB.rn), anioE.rn < 0 ? "baja" : "") +
+      kpi("Margen neto", pct(anioE.mn), "si sigue igual: " + pct(anioB.mn)) +
+      kpi("Clientes activos a fin de " + A, fmt(anioE.act), "hoy: " + fmt(PRB.act0) + " · si sigue igual: " + fmt(anioB.act)) + '</div>';
+    var et = qe.slice(0, 4).map(function(q){ return q.t + " " + String(A).slice(2); });
+    var ser = function(k, c){ return [{n: "Si sigue igual", c: "#b9b6d3", v: qb.slice(0, 4).map(function(q){ return q[k]; })}, {n: "Con tus cambios", c: c, v: qe.slice(0, 4).map(function(q){ return q[k]; })}]; };
+    o += '<div class="grid2"><div class="card"><h2>Facturación por trimestre</h2>' + barras(et, ser("fact", "#2B3990")) + '</div>';
+    o += '<div class="card"><h2>Resultado neto por trimestre</h2>' + barras(et, ser("rn", "#92278F")) + '</div></div>';
+    o += '<div class="grid2"><div class="card"><h2>Clientes activos (fin de cada trimestre)</h2>' + barras(et, ser("act", "#6aa84f"), {fmt: function(v){ return fmt(v); }, full: function(v){ return fmt(v); }}) + '</div>';
+    o += '<div class="card"><h2>Gastos por trimestre</h2>' + barras(et, [{n: "Variables", c: "#e69138", v: qe.slice(0, 4).map(function(q){ return q.gv; })}, {n: "Fijos", c: "#6b6890", v: qe.slice(0, 4).map(function(q){ return q.gf; })}, {n: "Publicidad", c: "#2B3990", v: qe.slice(0, 4).map(function(q){ return q.pub; })}], {apilado: true}) + '</div></div>';
+    // Tabla por trimestre: valor con tus cambios y, debajo, si sigue igual.
+    var FILAS = [["Llamadas agendadas", "ag", fmt], ["Llamadas efectivas", "ef", fmt], ["Clientes nuevos", "nuevos", fmt], ["Clientes activos (fin)", "act", fmt], ["Facturación", "fact", usd, 1],
+      ["Gastos variables", "gv", usd], ["Gastos fijos", "gf", usd], ["Publicidad", "pub", usd], ["Total gastos", "gastos", usd, 1], ["Resultado neto", "rn", usd, 1], ["Margen neto", "mn", pct]];
+    o += '<div class="card"><h2>Proyección ' + A + ' por trimestre</h2><p class="ayuda">Arriba, con tus cambios; abajo en gris, si todo sigue igual.</p><div class="tabla"><table><thead><tr><th class="izq">Concepto</th>' +
+      qe.map(function(q){ return '<th>' + esc(q.t) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+      FILAS.map(function(f){ return '<tr' + (f[3] ? ' class="tot"' : "") + '><td>' + f[0] + '</td>' + qe.map(function(q, i){ return '<td>' + f[2](q[f[1]]) + '<br><small style="color:var(--suave);font-weight:400">' + f[2](qb[i][f[1]]) + '</small></td>'; }).join("") + '</tr>'; }).join("") +
+      '</tbody></table></div></div>';
+    // Cada palanca sola, mejorada el mismo porcentaje (en costo y no presentados/no shows, mejorar es bajar).
+    var BAJA = {cpa: 1, nos: 1, nsh: 1};
+    var filas = PALANCAS.map(function(x){ var p = {}; Object.keys(base).forEach(function(k){ p[k] = base[k]; }); p[x.k] = BAJA[x.k] ? base[x.k] * (1 - Math.min(estPr.mejora, 0.9)) : Math.min(x.max, base[x.k] * (1 + estPr.mejora)); return {x: x, v: p[x.k], s: trimestres(simular(p))[4]}; });
     filas.sort(function(a, b){ return b.s.rn - a.s.rn; });
     o += '<div class="card"><h2>¿Qué palanca mueve más la aguja?</h2><div class="filtros" style="box-shadow:none;padding:0;margin-bottom:10px">' +
       selector("pr-mejora", "Mejorar cada palanca, de a una", [{v: 0.1, t: "10%"}, {v: 0.2, t: "20%"}, {v: 0.5, t: "50%"}, {v: 1, t: "100% (el doble)"}], estPr.mejora) + '</div>' +
-      '<div class="tabla"><table><thead><tr><th class="izq">Palanca</th><th>Hoy</th><th>Pasa a</th><th>Resultado neto 12 meses</th><th>vs. si sigue igual</th></tr></thead><tbody>' +
-      filas.map(function(f){ return '<tr><td>' + esc(f.x.t) + '</td><td>' + prVal(f.x, base[f.x.k]) + '</td><td>' + prVal(f.x, f.v) + '</td><td>' + usd(f.s.rn) + '</td><td>' + (f.s.rn - sb.rn >= 0 ? "+" : "") + usd(f.s.rn - sb.rn) + ' (' + veces(f.s.rn, sb.rn) + ')</td></tr>'; }).join("") +
-      '</tbody></table></div><p class="ayuda" style="margin-top:8px">La renovación rinde más a largo plazo de lo que se ve en 12 meses: cada cliente que se queda sigue pagando después.</p></div>';
-    // Meta: qué valor de cada palanca (sola) hace falta para llegar al resultado buscado.
-    if (estPr.meta == null) estPr.meta = Math.round(Math.max(sb.rn, 1000) * 2 / 1000) * 1000;
+      '<div class="tabla"><table><thead><tr><th class="izq">Palanca</th><th>Hoy</th><th>Pasa a</th><th>Resultado neto ' + A + '</th><th>vs. si sigue igual</th></tr></thead><tbody>' +
+      filas.map(function(f){ return '<tr><td>' + esc(f.x.t) + '</td><td>' + prVal(f.x, base[f.x.k]) + '</td><td>' + prVal(f.x, f.v) + '</td><td>' + usd(f.s.rn) + '</td><td>' + (f.s.rn - anioB.rn >= 0 ? "+" : "") + usd(f.s.rn - anioB.rn) + ' (' + veces(f.s.rn, anioB.rn) + ')</td></tr>'; }).join("") +
+      '</tbody></table></div><p class="ayuda" style="margin-top:8px">En costo por llamada, no presentados y no shows, mejorar es bajar. La renovación rinde más a largo plazo de lo que se ve en un año.</p></div>';
+    if (estPr.meta == null) estPr.meta = Math.round(Math.max(anioB.rn, 1000) * 2 / 1000) * 1000;
     var metaFilas = PALANCAS.map(function(x){
       var p = {}; Object.keys(base).forEach(function(k){ p[k] = base[k]; });
-      var res = function(v){ p[x.k] = v; return simular(p).rn; };
-      if (res(base[x.k]) >= estPr.meta) return {x: x, t: "ya alcanza"};
-      if (res(x.max) < estPr.meta) return {x: x, t: "no alcanza moviendo solo esta"};
-      var lo = base[x.k], hi = x.max;
+      var res = function(v){ p[x.k] = v; return trimestres(simular(p))[4].rn; };
+      var lo = base[x.k], hi = BAJA[x.k] ? x.min : x.max;
+      if (res(lo) >= estPr.meta) return {x: x, t: "ya alcanza"};
+      if (res(hi) < estPr.meta) return {x: x, t: "no alcanza moviendo solo esta"};
       for (var i = 0; i < 40; i++) { var mid = (lo + hi) / 2; if (res(mid) >= estPr.meta) hi = mid; else lo = mid; }
       return {x: x, t: prVal(x, hi) + " (hoy " + prVal(x, base[x.k]) + ")"};
     });
-    o += '<div class="card"><h2>¿Qué tendría que pasar para llegar a una meta?</h2><div class="filtros" style="box-shadow:none;padding:0;margin-bottom:10px"><label>Resultado neto que quiero en 12 meses (US$)<input type="number" id="pr-meta" step="1000" value="' + estPr.meta + '"></label></div>' +
+    o += '<div class="card"><h2>¿Qué tendría que pasar para llegar a una meta?</h2><div class="filtros" style="box-shadow:none;padding:0;margin-bottom:10px"><label>Resultado neto que quiero en ' + A + ' (US$)<input type="number" id="pr-meta" step="1000" value="' + estPr.meta + '"></label></div>' +
       '<div class="tabla"><table><thead><tr><th class="izq">Si muevo solo…</th><th>Tiene que llegar a</th></tr></thead><tbody>' +
       metaFilas.map(function(f){ return '<tr><td>' + esc(f.x.t) + '</td><td>' + esc(f.t) + '</td></tr>'; }).join("") +
-      '</tbody></table></div><p class="ayuda" style="margin-top:8px">Si sigue igual: ' + usd(sb.rn) + '. Para metas grandes lo normal es combinar varias: probalo moviendo las palancas de arriba.</p></div>';
+      '</tbody></table></div><p class="ayuda" style="margin-top:8px">Si sigue igual: ' + usd(anioB.rn) + '. Para metas grandes lo normal es combinar varias: probalo con las palancas de arriba.</p></div>';
     $("pr-res").innerHTML = o;
     $("pr-mejora").onchange = function(){ estPr.mejora = +this.value; prRes(); };
     $("pr-meta").onchange = function(){ estPr.meta = +this.value || 0; prRes(); };
