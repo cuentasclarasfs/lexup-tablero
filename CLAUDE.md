@@ -29,6 +29,7 @@ Los montos llegan como texto con formato argentino (`$1.234,56`, `12%`): usar `n
 
 ## Reglas
 - **El repositorio es público**: nunca subir la clave, los links o identificadores de las planillas, teléfonos ni datos de clientes. Los datos solo viajan desde el servicio con la clave.
+- No borrar el archivo `CNAME`: es lo que hace que la web ande en lexup.cuentasclarasfs.com.
 - Si un número del tablero no coincide con la planilla, manda la planilla: revisar cómo se lee esa fila (las filas se buscan por su nombre en la columna B, por ejemplo «Total Ventas»; si se renombran en la planilla, hay que cambiarlas acá también).
 - Si hay que cambiar qué datos devuelve el servicio (no solo sumar pestañas), escribirle a Cuentas Claras.
 - Diseño: colores y fuentes de Cuentas Claras (variables al principio del CSS). Todo gráfico muestra el monto exacto al pasar el mouse (atributo `data-tip`).
